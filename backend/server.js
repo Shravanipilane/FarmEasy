@@ -33,9 +33,12 @@ const app = express();
 // CORS configuration for production
 const corsOptions = {
   origin: [
-    "https://farmeasy-one.vercel.app",  // Vercel frontend
-    "http://localhost:5173",             // Local dev frontend
-    "http://localhost:5000"              // Local dev backend
+    "https://farmeasy-one.vercel.app",
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:5175",
+    "http://localhost:5176",
+    "http://localhost:5000"
   ],
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
@@ -105,7 +108,7 @@ app.get("/health", async (req, res) => {
     const db = require("./config/db");
     const connection = await db.getConnection();
     connection.release();
-    
+
     res.json({
       status: "OK",
       message: "✅ Backend and database connection working",
@@ -151,9 +154,9 @@ app.use((req, res) => {
 async function initializeDatabase() {
   try {
     const db = require("./config/db");
-    
+
     console.log("\n🔄 Checking database tables...");
-    
+
     // ===== CREATE CATEGORIES TABLE if it doesn't exist =====
     await db.query(`
       CREATE TABLE IF NOT EXISTS \`categories\` (
@@ -173,7 +176,7 @@ async function initializeDatabase() {
         KEY \`idx_slug\` (\`slug\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
     `);
-    
+
     // ===== CREATE BRANDS TABLE if it doesn't exist =====
     await db.query(`
       CREATE TABLE IF NOT EXISTS \`brands\` (
@@ -188,23 +191,23 @@ async function initializeDatabase() {
         KEY \`idx_slug\` (\`slug\`)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
     `);
-    
+
     // ===== CHECK if categories have data =====
     const [countResult] = await db.query("SELECT COUNT(*) as count FROM categories");
     const categoryCount = countResult[0]?.count || 0;
-    
+
     if (categoryCount > 0) {
       return;
     }
-    
+
     console.log("\n🌱 Initializing database with categories and brands...");
-    
+
     // ===== ALSO POPULATE product_category TABLE (for products to use) =====
     // This is separate from the new 'categories' table with hierarchy
     // Get existing product_category IDs or create new ones
     const productCategoryMap = {};
     const productCategories = ['Fertilizers', 'Seeds', 'Irrigation', 'Cattle Feeds', 'Pulses', 'Pesticides & Fungicides', 'Tools & Machinery', 'Farm Equipment'];
-    
+
     for (const catName of productCategories) {
       try {
         // First try to find if it exists
@@ -212,7 +215,7 @@ async function initializeDatabase() {
           'SELECT id FROM product_category WHERE product_cat_name = ?',
           [catName]
         );
-        
+
         if (existing && existing.length > 0) {
           productCategoryMap[catName] = existing[0].id;
           console.log(`  ✅ Found product_category: ${catName} (ID: ${existing[0].id})`);
@@ -229,7 +232,7 @@ async function initializeDatabase() {
         console.log(`  ⚠️ Error with category ${catName}:`, err.message);
       }
     }
-    
+
     // Insert parent categories in the hierarchy table
     const parentCategories = [
       ['Fertilizers', 'All types of fertilizers and soil nutrients', null, '🌾', 'fertilizers', 1],
@@ -241,7 +244,7 @@ async function initializeDatabase() {
       ['Tools & Machinery', 'Agricultural machinery and hand tools', null, '⚙️', 'tools', 7],
       ['Farm Equipment', 'Agricultural tools and equipment', null, '🛠️', 'equipment', 8]
     ];
-    
+
     const categoryMap = {};
     for (const cat of parentCategories) {
       const [result] = await db.query(
@@ -251,7 +254,7 @@ async function initializeDatabase() {
       categoryMap[cat[4]] = result.insertId; // Store by slug
       console.log(`  ✅ Added hierarchy category: ${cat[0]}`);
     }
-    
+
     // Insert subcategories
     const subCategories = [
       ['Urea Based', 'Urea and nitrogen-based fertilizers', categoryMap['fertilizers'], '🧪', 'fertilizers-urea', 10],
@@ -262,7 +265,7 @@ async function initializeDatabase() {
       ['Insecticides', 'Insect control products', categoryMap['pesticides'], '🦟', 'pesticides-insecticides', 30],
       ['Fungicides', 'Fungal disease control', categoryMap['pesticides'], '🍄', 'pesticides-fungicides', 31],
     ];
-    
+
     for (const sub of subCategories) {
       await db.query(
         'INSERT INTO categories (name, description, parent_id, icon, slug, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
@@ -270,11 +273,11 @@ async function initializeDatabase() {
       );
     }
     console.log(`  ✅ Added ${subCategories.length} subcategories`);
-    
+
     // Check if brands exist
     const [brandCount] = await db.query("SELECT COUNT(*) as count FROM brands");
     const existingBrands = brandCount[0]?.count || 0;
-    
+
     if (existingBrands === 0) {
       // Insert brands
       const brands = [
@@ -287,7 +290,7 @@ async function initializeDatabase() {
         ['UPL', 'Crop protection and specialty seeds', 'upl'],
         ['PI Industries', 'Specialized chemicals manufacturer', 'pi-industries'],
       ];
-      
+
       for (const brand of brands) {
         await db.query(
           'INSERT INTO brands (name, description, slug) VALUES (?, ?, ?)',
@@ -298,20 +301,20 @@ async function initializeDatabase() {
     } else {
       console.log(`  ✅ Brands already exist (${existingBrands} brands)`);
     }
-    
+
     // ===== CREATE TEST PRODUCTS for each category =====
     // This ensures categories show with product counts on the home page
     const [productCount] = await db.query("SELECT COUNT(*) as count FROM product");
     const existingProducts = productCount[0]?.count || 0;
-    
+
     if (existingProducts === 0) {
       console.log("\n  📦 Adding test products to each category...");
-      
+
       // First, ensure we have a test seller account
       const [sellerResult] = await db.query(
         'SELECT id FROM seller LIMIT 1'
       );
-      
+
       let sellerId = 1; // Default to ID 1
       if (!sellerResult || sellerResult.length === 0) {
         // Create a test seller if none exists
@@ -328,7 +331,7 @@ async function initializeDatabase() {
       } else {
         sellerId = sellerResult[0].id;
       }
-      
+
       // Create one test product per category using the productCategoryMap
       const testProducts = [
         { name: 'Premium Urea Fertilizer', desc: 'High-quality urea for all crops', price: 450, qty: 100, cat: 'Fertilizers' },
@@ -340,7 +343,7 @@ async function initializeDatabase() {
         { name: 'Manual Weeder Tool', desc: 'Durable hand weeding tool', price: 150, qty: 100, cat: 'Tools & Machinery' },
         { name: 'Tractor Attachment', desc: 'Universal tractor attachment parts', price: 2500, qty: 5, cat: 'Farm Equipment' },
       ];
-      
+
       for (const prod of testProducts) {
         try {
           const categoryId = productCategoryMap[prod.cat];
@@ -348,7 +351,7 @@ async function initializeDatabase() {
             console.log(`    ⚠️ Category ID not found for ${prod.cat}`);
             continue;
           }
-          
+
           await db.query(
             `INSERT INTO product 
             (product_name, product_description, product_type, product_quantity, price, product_image, category_id, seller_id, created_at) 
@@ -369,14 +372,14 @@ async function initializeDatabase() {
           console.log(`    ⚠️ Could not add ${prod.name}:`, err.message);
         }
       }
-      
+
       console.log(`  ✅ Test products added!`);
     } else {
       console.log(`  ✅ Products already exist (${existingProducts} products)`);
     }
-    
+
     console.log("✅ Database initialization complete!\n");
-    
+
   } catch (error) {
     console.error("⚠️ Database initialization error:", error.message);
     console.error("Stack:", error.stack);
@@ -397,9 +400,8 @@ console.log("✓ DB_PORT:", process.env.DB_PORT ? "SET" : "❌ MISSING");
 console.log("✓ JWT_SECRET:", process.env.JWT_SECRET ? "SET" : "❌ MISSING");
 
 // Initialize database and start server
-initializeDatabase().then(() => {
-  app.listen(PORT, () => {
-    console.log(`\n🚀 Server running on http://localhost:${PORT}`);
-    console.log("🌍 CORS enabled for: https://farmeasy-one.vercel.app");
-  });
+// Start server directly - no auto seeding
+app.listen(PORT, () => {
+  console.log(`\n🚀 Server running on http://localhost:${PORT}`);
+  console.log("🌍 CORS enabled for: https://farmeasy-one.vercel.app");
 });
